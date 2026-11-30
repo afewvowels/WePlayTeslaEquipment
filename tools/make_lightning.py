@@ -13,20 +13,62 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter
 
-FRAME_W, FRAME_H = 64, 96       # hi-res body frame (1 tile long in-game at scale 0.5)
+FRAME_W, FRAME_H = 64, 128      # hi-res body frame (1 tile long, 2 tiles tall in-game at scale 0.5)
 END_W = 32                      # end pieces are half a tile, so short path segments still fit
 VARIATIONS = 6                  # rows: one variation per row
 FRAMES_PER_VARIATION = 8        # columns: frame k uses anchor height ANCHORS[k] in every row
 ANCHOR_RANGE = 16               # max px the anchor moves up/down from centre
 SECOND_STRAND_CHANCE = 0.4     # chance of a faint second strand that splits off and rejoins
 EDGE_MARGIN = 14                # keep the main bolt this far from the top/bottom of a frame
+FORK_LENGTH = (0.3, 0.55)       # fork length range, as a fraction of FRAME_H
+BRANCH_VARIATIONS = 4           # rows in the branch body sheet
+BRANCH_BRIGHTNESS = 0.6         # branches are dimmer...
+BRANCH_THIN = 0.7               # ...and thinner than the main bolt
 SS = 4                          # supersampling factor for the core lines
 PAD = 32                        # extra canvas so glow isn't clipped at frame edges
 SEED = int(sys.argv[1]) if len(sys.argv) > 1 else 7
 
-CORE = np.array([1.0, 1.0, 1.0])
-INNER = np.array([0.55, 0.75, 1.0])
-OUTER = np.array([0.25, 0.35, 1.0])
+# Glow layers: (blur radius in px, strength). Kept tight and modest so many overlapping bolts
+# (additive blending) stay readable instead of fogging into one white mass.
+GLOW_INNER = (1.2, 1.3)
+GLOW_OUTER = (3.5, 1.1)
+
+# Colour palettes. Saturated colours stack in hue (one channel tops out, the others stay low)
+# instead of all three channels piling up to white, so the glows are vivid and deep, and only
+# the true cores and crossings go white-hot. Pick one with the second argument, e.g.
+# `make_lightning.py 7 plasma`. Shapes depend only on the seed, so every palette draws the same
+# bolts in different colours.
+#             inner glow (vivid)   outer glow (deep)    aura (faint, wide, dark)
+PALETTES = {
+    "classic": ((0.45, 0.75, 1.00), (0.08, 0.28, 1.00), (0.02, 0.06, 0.50)),  # white, ice and electric blue
+    "plasma":  ((0.85, 0.45, 1.00), (0.50, 0.06, 0.95), (0.22, 0.00, 0.42)),  # violet, magenta and pink
+    "toxic":   ((0.55, 1.00, 0.42), (0.06, 0.85, 0.10), (0.00, 0.36, 0.04)),  # green and lime
+    "solar":   ((1.00, 0.82, 0.32), (1.00, 0.40, 0.02), (0.46, 0.12, 0.00)),  # gold and orange
+    "crimson": ((1.00, 0.30, 0.20), (0.92, 0.03, 0.02), (0.42, 0.00, 0.00)),  # red and orange-red
+    "white":   ((0.88, 0.90, 1.00), (0.50, 0.52, 0.60), (0.16, 0.16, 0.20)),  # pure white, no colour
+}
+# Soft palettes (the mod's "Beam saturation" 0 look, graphics/entity/<palette>/soft/): pale glows,
+# full-brightness core, no aura. Render with a third argument: `make_lightning.py 7 plasma soft`.
+SOFT_PALETTES = {
+    "classic": ((0.55, 0.75, 1.00), (0.25, 0.35, 1.00)),
+    "plasma":  ((0.88, 0.55, 1.00), (0.62, 0.18, 1.00)),
+    "toxic":   ((0.62, 1.00, 0.55), (0.18, 0.90, 0.22)),
+    "solar":   ((1.00, 0.86, 0.45), (1.00, 0.55, 0.10)),
+    "crimson": ((1.00, 0.34, 0.28), (1.00, 0.07, 0.04)),
+    "white":   ((0.90, 0.92, 1.00), (0.62, 0.64, 0.72)),
+}
+AURA = (7.0, 0.55)      # blur radius and strength of the aura layer
+CORE_LEVEL = 0.72       # white core brightness: below 1 so colour carries the bolt
+PALETTE = sys.argv[2] if len(sys.argv) > 2 else "classic"
+SOFT = len(sys.argv) > 3 and sys.argv[3] == "soft"
+if SOFT:
+    PALETTES = {k: (v[0], v[1], None) for k, v in SOFT_PALETTES.items()}
+    CORE_LEVEL = 1.0
+AURA_COLOR = np.array(PALETTES[PALETTE][2]) if PALETTES[PALETTE][2] is not None else None
+
+CORE = np.array([1.0, 1.0, 1.0]) * CORE_LEVEL
+INNER = np.array(PALETTES[PALETTE][0])
+OUTER = np.array(PALETTES[PALETTE][1])
 
 
 def displace(p0, p1, rough, depth, rng):
@@ -75,8 +117,9 @@ def fork(canvas, start, angle, length, width, intensity, depth, rng):
                  max(width * 0.75, SS * 0.4), intensity * 0.8, depth - 1, rng)
 
 
-def make_frame(rng, anchor, brightness=1.0, pinch=None, width=None):
-    """pinch='left'/'right': that edge goes to dead centre (the beam's real endpoint)."""
+def make_frame(rng, anchor, brightness=1.0, pinch=None, width=None, thin=1.0, tip=False):
+    """pinch='left'/'right': that edge goes to dead centre (the beam's real endpoint).
+    thin: core width multiplier. tip: fade the bolt out towards the right edge (a dead end)."""
     W = width or FRAME_W
     cw, ch = (W + 2 * PAD) * SS, (FRAME_H + 2 * PAD) * SS
     core = np.zeros((ch, cw), dtype=np.float32)
@@ -103,22 +146,22 @@ def make_frame(rng, anchor, brightness=1.0, pinch=None, width=None):
 
     middle = bolt()
     main = [(0, yl), (x0, yl)] + middle + [(x1, yr), (cw, yr)]
-    draw_polyline(core, main, 0.8 * SS, 1.0)
+    draw_polyline(core, main, 0.8 * SS * thin, 1.0)
 
     # Faint second strand: same entry/exit, different path, so the beam splits and rejoins.
     if rng.random() < SECOND_STRAND_CHANCE:
-        draw_polyline(core, bolt(), 0.5 * SS, rng.uniform(0.35, 0.6))
+        draw_polyline(core, bolt(), 0.5 * SS * thin, rng.uniform(0.35, 0.6))
 
     # Forks branching off the main bolt, drawn separately so they can fade
     # out before crossing into the neighbouring segment.
     forks = np.zeros_like(core)
-    for _ in range(rng.randint(1, 3) if W >= FRAME_W else rng.randint(0, 1)):
+    for _ in range(rng.randint(2, 4) if W >= FRAME_W else rng.randint(0, 1)):
         i = rng.randint(len(middle) // 8, len(middle) - len(middle) // 8)
         sx, sy = middle[i]
         direction = rng.choice([-1, 1])
         angle = direction * rng.uniform(0.35, 1.1) + (0 if rng.random() < 0.7 else math.pi)
-        fork(forks, (sx, sy), angle, FRAME_H * SS * rng.uniform(0.25, 0.45),
-             0.6 * SS, 0.85, 2, rng)
+        fork(forks, (sx, sy), angle, FRAME_H * SS * rng.uniform(*FORK_LENGTH),
+             0.6 * SS * thin, 0.85, 2, rng)
 
     xs = np.arange(cw)
     hfade = np.clip(np.minimum(xs - x0, x1 - xs) / (min(12, W / 4) * SS), 0, 1)
@@ -126,15 +169,21 @@ def make_frame(rng, anchor, brightness=1.0, pinch=None, width=None):
 
     # Downsample core, then build glow layers.
     small = core.reshape(ch // SS, SS, cw // SS, SS).mean(axis=(1, 3))
-    inner = gaussian_filter(small, 1.5) * 1.6
-    outer = gaussian_filter(small, 5.0) * 2.4
+    inner = gaussian_filter(small, GLOW_INNER[0]) * GLOW_INNER[1]
+    outer = gaussian_filter(small, GLOW_OUTER[0]) * GLOW_OUTER[1]
     rgb = (small[..., None] * CORE + inner[..., None] * INNER + outer[..., None] * OUTER)
+    if AURA_COLOR is not None:
+        rgb = rgb + (gaussian_filter(small, AURA[0]) * AURA[1])[..., None] * AURA_COLOR
     rgb = np.clip(rgb, 0, 1)[PAD:PAD + FRAME_H, PAD:PAD + W]
     # Fade forks out near the top/bottom so they don't hit a hard frame edge.
     y = np.arange(FRAME_H)
     edge = np.minimum(y, FRAME_H - 1 - y)
     fade = np.clip(edge / 12.0, 0, 1) ** 1.5
-    return rgb * fade[:, None, None] * brightness
+    rgb = rgb * fade[:, None, None] * brightness
+    if tip:
+        ramp = np.clip(1 - np.arange(W) / W, 0, 1) ** 1.2
+        rgb = rgb * ramp[None, :, None]
+    return rgb
 
 
 SPARK_SIZE = 96                 # start/ending spark burst frame (hi-res, scale 0.5)
@@ -154,9 +203,10 @@ def make_spark(rng, strength):
     # Hot glowing centre.
     yy, xx = np.mgrid[0:small.shape[0], 0:small.shape[1]]
     r = np.hypot(yy - small.shape[0] / 2, xx - small.shape[1] / 2)
-    small = np.maximum(small, np.clip(1 - r / (6 * strength), 0, 1))
-    inner = gaussian_filter(small, 1.5) * 1.6
-    outer = gaussian_filter(small, 6.0) * 2.6
+    small = np.maximum(small, np.clip(1 - r / (4 * strength), 0, 1) * 0.8)
+    # Same tight glow as the bolts, a little softer, so sparks stacking on one target don't blow out.
+    inner = gaussian_filter(small, GLOW_INNER[0]) * GLOW_INNER[1]
+    outer = gaussian_filter(small, GLOW_OUTER[0] + 1.0) * GLOW_OUTER[1] * 1.2
     rgb = small[..., None] * CORE + inner[..., None] * INNER + outer[..., None] * OUTER
     rgb = np.clip(rgb, 0, 1)[pad:pad + SPARK_SIZE, pad:pad + SPARK_SIZE]
     # Radial fade so nothing touches the frame edge.
@@ -203,6 +253,23 @@ def main():
     dst = [make_frame(rng, anchors[k], bright[k], "right", END_W) for k in range(FRAMES_PER_VARIATION)]
     save_row(src, END_W, FRAME_H, "wp-tesla-beam-source-end.png")
     save_row(dst, END_W, FRAME_H, "wp-tesla-beam-target-end.png")
+
+    # Branches: dead-end offshoots the script grows off the main bolt. Dimmer and thinner,
+    # same anchors. Their last piece uses the tip, which fades out instead of pinching.
+    bb, bt = BRANCH_BRIGHTNESS, BRANCH_THIN
+    bframes = [[make_frame(rng, anchors[k], bright[k] * bb, thin=bt) for k in range(FRAMES_PER_VARIATION)]
+               for _ in range(BRANCH_VARIATIONS)]
+    bsheet = np.zeros((BRANCH_VARIATIONS * FRAME_H, FRAMES_PER_VARIATION * FRAME_W, 3), dtype=np.float32)
+    for r, row in enumerate(bframes):
+        for c, f in enumerate(row):
+            bsheet[r * FRAME_H:(r + 1) * FRAME_H, c * FRAME_W:(c + 1) * FRAME_W] = f
+    Image.fromarray((bsheet * 255).astype(np.uint8)).save("wp-tesla-branch-body.png")
+    bsrc = [make_frame(rng, anchors[k], bright[k] * bb, "left", END_W, bt) for k in range(FRAMES_PER_VARIATION)]
+    bdst = [make_frame(rng, anchors[k], bright[k] * bb, "right", END_W, bt) for k in range(FRAMES_PER_VARIATION)]
+    btip = [make_frame(rng, anchors[k], bright[k] * bb, None, END_W, bt, tip=True) for k in range(FRAMES_PER_VARIATION)]
+    save_row(bsrc, END_W, FRAME_H, "wp-tesla-branch-source-end.png")
+    save_row(bdst, END_W, FRAME_H, "wp-tesla-branch-target-end.png")
+    save_row(btip, END_W, FRAME_H, "wp-tesla-branch-tip.png")
 
     # Start (small, at the shooter) and ending (big, at the target) spark bursts.
     start = [make_spark(rng, 0.6) for _ in range(FRAMES_PER_VARIATION)]

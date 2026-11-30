@@ -1,6 +1,8 @@
 # WePlay: Personal Tesla Defense Equipment
 
-![Tesla Defense Equipment chain lightning hitting a biter nest](https://i.imgur.com/4G6r9ci.gif)
+> **Heads up:** I made this mod with a lot of help from AI. Claude wrote most of the code and text, and the icons are AI-generated. The lightning, sounds and thumbnail come from scripts Claude wrote, not license-constrained stock assets. I direct, playtest and tweak every update myself.
+
+![Tesla Defense Equipment chain lightning hitting a biter nest](https://i.imgur.com/hCA433P.gif)
 
 A Factorio mod that adds **Tesla Defense Equipment**: a 2×2 armor module that automatically zaps nearby enemies with chain lightning. It works like personal laser defense, but each shot arcs from target to target and hits whole groups at once.
 
@@ -22,6 +24,7 @@ The lightning is fully custom. Each bolt follows a random, arcing path with dead
   - [Tuning](#tuning)
   - [Performance](#performance)
   - [Regenerating the sprites](#regenerating-the-sprites)
+- [Made with AI](#made-with-ai)
 - [Requirements](#requirements)
 - [Installation](#installation)
 
@@ -30,7 +33,9 @@ The lightning is fully custom. Each bolt follows a random, arcing path with dead
 - **Automatic chain lightning.** The equipment fires on its own at enemies within range, and the bolt jumps to nearby targets.
 - **2×2 armor equipment.** It fits in power armor grids next to your other gear.
 - **Runs on suit power.** Each shot draws energy from your armor's power grid, so pack generators or batteries to keep it firing.
-- **Custom lightning.** Each bolt follows a jagged, arcing path through a random number of waypoints, with dead-end branches up to 3.5 tiles long splitting off it. Bolts come in several tints (white, ice, blue, violet) and two depths, so overlapping lightning stays layered instead of blowing out to white. They switch between frantic, normal and calm moods, so they thrash, settle and twitch at an irregular pace, and they track moving targets. It's drawn with custom forking-lightning sprites, with spark bursts at the shooter and the target.
+- **Custom lightning.** Each bolt follows a jagged, arcing path through a random number of waypoints, with dead-end branches up to 3.5 tiles long splitting off it. Bolts come in four shades of the chosen palette and two depths, so overlapping lightning stays layered instead of blowing out to white. They switch between frantic, normal and calm moods, so they thrash, settle and twitch at an irregular pace, and they track moving targets. It's drawn with custom forking-lightning sprites, with spark bursts at the shooter and the target.
+- **Six color palettes.** A startup setting picks Classic, Plasma, Toxic, Solar, Crimson or Blizzard, each with its own white-hot-core sprites.
+- **Procedural sound.** A roaring, crackling discharge that charges up between shots and strikes on each one, plus crackle bursts at every chain jump. Generated in code, no samples.
 - **Quality or Performance.** A map setting switches between the full lightning and a lighter version for big fights or busy bases. It only changes the look, never the damage.
 - **Space Age optional.** The lightning looks and behaves the same either way. Space Age only changes the recipe, the unlocking technology and which damage research applies.
 - **Compatible with overhaul mods.** If the expected technology is missing, the recipe gets attached to whatever technology unlocks Personal Laser Defense. If no such tech exists, the recipe is available from the start.
@@ -65,6 +70,18 @@ The lightning is fully custom. Each bolt follows a random, arcing path with dead
 
 ## Settings
 
+**Lightning colors** (Settings → Mod settings → Startup). Picks the palette: Classic (white, ice and electric blue, the default), Plasma (violet, magenta and pink), Toxic (green and lime), Solar (gold and orange), Crimson (red and orange-red) or Blizzard (icy white and steel; its files and setting value are still named `white`). Each palette has its own sprite sets in `graphics/entity/<palette>/` (deep and `soft/`), and only the chosen palette is loaded, so the others cost download size only (about 1.1 MB each). Changing it needs a restart; Factorio syncs startup settings in multiplayer.
+
+**Beam saturation** (Settings → Mod settings → Startup, 0 to 1, default 0.5). How deep the lightning colours are:
+
+| Value | Look |
+|---|---|
+| 0 | soft: pale glows, full-white cores, white bolts picked 36% of the time (the 0.6.0 look) |
+| 1 | deep: saturated glows with a dark aura, cores at 72%, white bolts 18% of the time (the 0.6.1 look) |
+| in between | an exact blend of the two; the default 0.5 sits halfway, with white bolts 27% of the time |
+
+Each palette ships both sprite sets: `graphics/entity/<palette>/` (deep) and `graphics/entity/<palette>/soft/`. The lightning is additive light, so drawing the soft sprite at (1 − s) brightness and the deep one at s brightness as two layers of the same animation is an exact blend; the shade slots' colours and the white-bolt weight (`a = 4 − 2s`, `b = 3`, `c = d = 2 + s`) blend the same way. At exactly 0 or 1 only one set is loaded and drawn; in between, every part of a bolt draws two layers (graphics card work only, no script cost). Changing it needs a restart.
+
 **Lightning visuals** (Settings → Mod settings → Map). It's a map setting because the lightning is drawn with real entities, so every player in a multiplayer game has to use the same one. It can be changed mid-game.
 
 | | Quality *(default)* | Performance |
@@ -77,6 +94,21 @@ The lightning is fully custom. Each bolt follows a random, arcing path with dead
 | Beam pieces created (same simulated fight) | 100% | ~25% |
 
 Everything else (moods, twitching, curves, sprites, sparks) is the same in both.
+
+## Sound
+
+All sounds are generated in code by `tools/make_discharge.py` (noise, crackle and pop synthesis, no samples or recordings) and tuned against measurements of a reference recording of electrical discharge: most energy at 4–8 kHz, about a dozen big pops per second over fine static, an 80 Hz grating rasp, a buried rough hum and a low thud on each strike. Everything is unpitched except the hum, so nothing reads as a musical note.
+
+| Sound | Files | Where | Volume | At most playing at once |
+|---|---|---|---|---|
+| **Fire** | `sound/tesla-fire-1..8.ogg` (1.0 s) | `attack_parameters.sound`, at the shooter | 0.55 | 6 |
+| **Chain jump** | `sound/tesla-jump-1..8.ogg` (0.3–0.5 s) | `play-sound` in the chain, at each jump's target | 0.32 | 4 |
+
+**The charge-up.** Each fire sound is exactly one cooldown (60 ticks) long and built inside out: the strike (a harsh blast, a cluster of pops and a low thud) comes first, then the low end (hum and rumble) drops out as if the charge were spent while the static carries on, then the lows charge back up in uneven steps at a constant pitch, with a short lull in the crackle about 250 ms from the end. While firing steadily, the next shot's strike lands right at the top of the charge: charge → strike → charge → strike.
+
+**Variety.** Each of the eight files has its own grating rate, hum pitch, sizzle and crackle density and brightness, and every sound engine pick is random, so repeated shots never sound identical.
+
+**Caps.** `aggregation` (`remove = true`, `count_already_playing = true`) limits how many play at once, so many units roar instead of piling up into flat hiss.
 
 ## How the lightning works
 
@@ -91,7 +123,7 @@ Factorio draws every beam as a straight strip of sprites from A to B, and it can
 
 The visual layer never deals damage, and the damage layer is never seen. Because the two only share positions, combat balance is unaffected by any visual setting.
 
-**Built on the [WePlay Beam Library](https://mods.factorio.com/mod/WePlayBeamLib) (`WePlayBeamLib` 0.16.0 or later).** The generic lightning machinery lives there and Tesla supplies the look and the rules:
+**Built on the [WePlay Beam Library](https://mods.factorio.com/mod/WePlayBeamLib) (`WePlayBeamLib` 0.18.0 or later).** The generic lightning machinery lives there and Tesla supplies the look and the rules:
 
 | From the library | Used for |
 |---|---|
@@ -139,7 +171,7 @@ equipment fires
 
 **The shape** (`beamlib.bolt.new_shape`). Each zap keeps a *shape* measured relative to its two ends, so it stretches and turns with them as they move:
 
-- **Corners**, each stored as `t` (how far along the line, 0–1) and `s` (sideways offset in tiles). The count is `floor(distance / 1.6) - 1`, ±1 at random, clamped to 0–6. They're spaced evenly with ±30% jitter and pushed sideways by up to 30% of the bolt's length (max 2.5 tiles).
+- **Corners**, each stored as `t` (how far along the line, 0–1) and `s` (sideways offset in tiles). The count is `floor(distance / 1.6) - 1`, ±1 at random, clamped to 0–6. They're spaced evenly with ±30% jitter and pushed sideways by up to 30% of the bolt's length (max 2.5 tiles). Each new shape rolls its own limit, 40–100% of that, and the sideways push is squared (`spread = 2`), so most corners stay near the middle and only a few reach the limit. Overlapping bolts make a bright core with looser arcs around it instead of filling a band with a hard edge.
 - **Bows**, one per span between corners: how far that span bulges to the side, up to ±35% of its length.
 
 **Drawing it** (`beamlib.bolt.points` with `style = "arc"`, then `beamlib.arcs.spawn`):
@@ -193,23 +225,26 @@ Set `IRREGULAR = false` to go back to the old behavior: a new shape every `FIXED
 
 All visual beams are drawn with additive blending, so overlapping light adds up. With a single colour, a dozen bolts in one spot add up to flat white and the middle of a big fight collapses into one glowing mass. Three things keep it layered:
 
-1. **Tints.** Every visual beam exists in four tints, and each zap picks one when it starts (weights: white 4, ice 3, blue 2, violet 2). Overlapping bolts of different hues mix instead of all piling into white. On a brand-new shape there's a 15% chance the bolt also changes hue.
+1. **Tints.** Every visual beam exists in the palette's four shade slots (`a`–`d`), and each zap picks one when it starts (weights: a 2, b 3, c 3, d 3; slot a is the white-hot one and is kept rarer). The colours are deep and saturated, and saturated colours stack in hue (one channel tops out, the others stay low) instead of all three channels piling up to white, so the lightning is carried by colour and only a few strands, crossings and hits go white-hot. Overlapping bolts of different shades mix instead of all piling into white. On a brand-new shape there's a 15% chance the bolt also changes hue.
 2. **Depth.** Every tint also has a dim version at 50% brightness. Main shots are dim 15% of the time and chain jumps 60%, so the bright shooter bolts sit in front and the jumps fill in behind them.
 3. **Tight glow.** The sprites use a tight, modest halo (see [Sprites](#sprites)), so overlapping glows don't fog over the gaps between bolts.
 
-| Tint | Colour (r, g, b) |
-|---|---|
-| `white` | 1.0, 1.0, 1.0 |
-| `ice` | 0.65, 0.95, 1.0 |
-| `blue` | 0.45, 0.62, 1.0 |
-| `violet` | 0.78, 0.55, 1.0 |
-| `*-dim` | the same × 0.5 |
+| Palette | Sprite glow (vivid inner / deep outer / dark aura) | Shade slots a / b / c / d |
+|---|---|---|
+| Classic | sky blue / electric blue / navy | white / ice / electric blue / violet |
+| Plasma | orchid / violet / deep purple | white / pink / magenta / violet |
+| Toxic | lime / green / dark green | white / lime / green / teal |
+| Solar | gold / orange / burnt orange | white / gold / orange / amber |
+| Crimson | red / deep red / dark red | white / light red / deep red / orange-red |
+| Blizzard | white / grey / dark grey | white / cool white / steel / warm white |
 
-Tints are applied by the game when drawing (`tint` on each animation), so they reuse the same sprite sheets: no extra graphics memory and no extra runtime cost. Branches use their bolt's tint. Set `COLORFUL = false` in `control.lua` to make every bolt bright white again.
+The exact colours are in `palette_tints` in `data.lua` (shades) and `PALETTES` in `tools/make_lightning.py` (glows). `-dim` versions are the same shade × 0.5.
+
+Tints are applied by the game when drawing (`tint` on each animation), so they reuse the same sprite sheets: no extra graphics memory and no extra runtime cost. Branches use their bolt's tint. Set `COLORFUL = false` in `control.lua` to draw every bolt in the palette's main shade.
 
 ### Visual layer: the arc beams
 
-The visual beams are built by the library's `make_path_beam_variants` in two families, `wp-tesla-arc` (main bolt) and `wp-tesla-branch`. Each comes in eight tints (`white`, `ice`, `blue`, `violet`, each also `-dim`), three animation speeds (`slow` 0.1, `normal` 0.2, `fast` 0.4) and four path positions, for 192 prototypes in total, named `<family>-<tint>-<speed>[-first|-last|-single]`, e.g. `wp-tesla-arc-violet-dim-fast-first`. The positions differ only in their ends, so sparks only appear at the real ends of a bolt and not at every corner:
+The visual beams are built by the library's `make_path_beam_variants` in two families, `wp-tesla-arc` (main bolt) and `wp-tesla-branch`. Each comes in eight tints (the palette's four shade slots `a`–`d`, each also `-dim`), three animation speeds (`slow` 0.1, `normal` 0.2, `fast` 0.4) and four path positions, for 192 prototypes in total, named `<family>-<slot>[-dim]-<speed>[-first|-last|-single]`, e.g. `wp-tesla-arc-c-dim-fast-first`. The positions differ only in their ends, so sparks only appear at the real ends of a bolt and not at every corner:
 
 | Position | Used for | Main bolt (`wp-tesla-arc-*`) | Branch (`wp-tesla-branch-*`) |
 |---|---|---|---|
@@ -234,11 +269,11 @@ If the pieces don't meet cleanly at the corners in-game, the head and tail are t
 
 ### Sprites
 
-All sprites are on a black background and drawn with `blend_mode = "additive"` and `draw_as_glow = true`. Black adds nothing, and the bolt glows on top of the terrain, even at night. They are high-res and drawn at `scale = 0.5`.
+There is one set of these sprites per palette, in `graphics/entity/<palette>/`; the shapes are identical (same seed), only the glow colour differs. All sprites are on a black background and drawn with `blend_mode = "additive"` and `draw_as_glow = true`. Black adds nothing, and the bolt glows on top of the terrain, even at night. They are high-res and drawn at `scale = 0.5`.
 
 | File | Frame size | Layout | In-game size |
 |---|---|---|---|
-| `wp-tesla-beam-body.png` | 64×128 | 8 frames × 6 rows (one row per variation) | 1 × 2 tiles |
+| `<palette>/wp-tesla-beam-body.png` | 64×128 | 8 frames × 6 rows (one row per variation) | 1 × 2 tiles |
 | `wp-tesla-beam-source-end.png` | 32×128 | 8 frames × 1 row | 0.5 × 2 tiles |
 | `wp-tesla-beam-target-end.png` | 32×128 | 8 frames × 1 row | 0.5 × 2 tiles |
 | `wp-tesla-branch-body.png` | 64×128 | 8 frames × 4 rows | 1 × 2 tiles |
@@ -253,7 +288,7 @@ All sprites are on a black background and drawn with `blend_mode = "additive"` a
 **End pieces** join the body at the anchor height on their inner edge and pinch to dead center on their outer edge. That makes every path piece start and end exactly on its waypoint, so pieces meet at the corners. The branch **tip** joins the body the same way but fades to nothing toward its outer edge.
 
 **Inside each frame:**
-- A bright white core over two blue glow layers: a tight inner glow (blur 1.2 px, strength 1.3) and a modest outer one (blur 3.5 px, strength 1.1), kept small so many overlapping bolts stay readable.
+- A white core (at 72% so colour carries the bolt) over three glow layers in the palette's colours: a tight, vivid inner glow (blur 1.2 px, strength 1.3), a modest, deep outer glow (blur 3.5 px, strength 1.1) and a faint, wide, dark aura (blur 7 px, strength 0.55). The glows are saturated so overlaps stay in colour, and kept small so many overlapping bolts stay readable.
 - 2–4 forks per body frame, each 30–55% of the frame height long, that branch and split again and fade out before they reach a frame edge.
 - A 40% chance of a faint second strand that splits off the main bolt and rejoins it.
 - A random brightness per frame number (100%, 85% or 65%), so the whole bolt strobes together.
@@ -270,6 +305,8 @@ All sprites are on a black background and drawn with `blend_mode = "additive"` a
 | `SHAPE.jitter` | `1` | Random ± on the corner count for each new shape. `0` turns it off. |
 | `SHAPE.max_corners` | `6` | Cap on corners per bolt. |
 | `SHAPE.swing` / `SHAPE.max_swing` | `0.3` / `2.5` | Sideways offset of corners: fraction of bolt length, capped in tiles. |
+| `SHAPE.spread` | `2` | How corners spread sideways. `1` spreads them evenly up to the swing (the pre-0.6.4 look); higher keeps most near the middle. |
+| `SHAPE.swing_scale` | `{0.4, 1}` | Each new shape rolls its own fraction of the swing, so bolts don't share one outline. Remove it for a fixed swing. |
 | `SHAPE.bow` | `0.35` | How far an arc span bulges, as a fraction of its length. |
 | `DRAW.style` | `"arc"` | `"arc"`, `"smooth"` or `"straight"`. |
 | `DRAW.piece_length` | `1.0` | Length of the straight pieces that make up a curve, in tiles. Higher means fewer pieces and blockier curves. |
@@ -285,8 +322,8 @@ All sprites are on a black background and drawn with `blend_mode = "additive"` a
 | `MOODS` | see [moods](#visual-layer-timing-and-moods) | Interval range, new-shape chance, flicker speed, weight and stay chance per mood. |
 | `TWITCH.along` / `.side` / `.bow` / `.angle` | `0.04` / `0.3` / `0.1` / `0.2` | How far a twitch nudges corners (along, sideways), bows and branch angles. |
 | `PRESETS` | quality / performance | The values the map setting switches between. Quality copies the defaults above. |
-| `COLORFUL` | `true` | `false` = every bolt bright white. |
-| `HUE_WEIGHTS` | white 4, ice 3, blue 2, violet 2 | How often each tint is picked. |
+| `COLORFUL` | `true` | `false` = every bolt uses the palette's main shade (slot a). |
+| `HUE_WEIGHTS` | a 2, b 3, c 3, d 3 | How often each of the palette's shades is picked (a is the white-hot one, kept rarer so colour leads). |
 | `DIM_CHANCE` | main 0.15, jump 0.6 | Chance a bolt uses the dim version. |
 | `HUE_SHIFT_CHANCE` | `0.15` | Chance a bolt changes hue when it gets a brand-new shape. |
 | `MAIN_DURATION` / `JUMP_DURATION` | `60` / `30` | How long bolts are drawn, in ticks. These match the damage beams. |
@@ -299,7 +336,7 @@ All sprites are on a black background and drawn with `blend_mode = "additive"` a
 | Setting | Default | Effect |
 |---|---|---|
 | `speeds` | `slow = 0.1`, `normal = 0.2`, `fast = 0.4` | Sprite frames per tick for each speed version, passed to `make_path_beam_variants`. |
-| `tint_colors` | see [colour and depth](#visual-layer-colour-and-depth) | The four tints, passed to `make_path_beam_variants`. Adding one here also needs it in `HUE_WEIGHTS`. |
+| `palette_tints` | per palette | The four shade slots for each palette, passed to `make_path_beam_variants`. |
 | `dim_strength` | `0.5` | Brightness of the dim versions. |
 | `swap_beam_ends` | `false` | Swaps the head and tail sprites if the corners don't line up. |
 
@@ -326,13 +363,17 @@ python3 make_lightning.py        # default seed
 python3 make_lightning.py 42     # a different batch of bolts
 ```
 
-It writes all nine sprite sheets plus `preview.gif`, a straight test piece played at normal speed. Copy the PNGs into `graphics/entity/`. Frame sizes, frame count, anchor range, fork length, strand chance, branch brightness and thickness, glow size and strength (`GLOW_INNER`, `GLOW_OUTER`), and colors are constants at the top of the script. If you change the frame count, variation counts or frame sizes, update `beam_frames`, `sprite_sets` and `body_width`/`end_width`/`beam_height` in `data.lua` to match.
+It writes all nine sprite sheets plus `preview.gif`, a straight test piece played at normal speed. Copy the PNGs into `graphics/entity/`. Frame sizes, frame count, anchor range, fork length, strand chance, branch brightness and thickness, glow size and strength (`GLOW_INNER`, `GLOW_OUTER`, `AURA`), core brightness (`CORE_LEVEL`) and the palettes (`PALETTES`) are constants at the top of the script; `make_lightning.py <seed> <palette>` renders one palette's deep set and `make_lightning.py <seed> <palette> soft` its soft set (seed 7 reproduces the shipped sprites exactly). If you change the frame count, variation counts or frame sizes, update `beam_frames`, `sprite_sets` and `body_width`/`end_width`/`beam_height` in `data.lua` to match.
+
+## Made with AI
+
+AI was used heavily in the production of this mod. The code, documentation and this description were written with Claude (Anthropic's AI assistant). The lightning sprites, the sounds and the thumbnail are made by Python scripts rather than drawn or recorded; those scripts were also written with AI. The icons are AI-generated images. I direct the design, and every version is played, tested and tuned in-game by me before it's released.
 
 ## Requirements
 
 - Factorio **2.1**
 - `base`
-- [`WePlayBeamLib`](https://mods.factorio.com/mod/WePlayBeamLib) 0.16.0 or later
+- [`WePlayBeamLib`](https://mods.factorio.com/mod/WePlayBeamLib) 0.18.0 or later
 - `space-age` *(optional)*
 
 ## Installation

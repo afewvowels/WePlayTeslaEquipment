@@ -1,4 +1,52 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.6.4
+Date: 2026. 11. 19
+  Changes:
+    - Renamed the "Pure white" lightning palette to "Blizzard". Same look, and your setting is kept.
+    - Requires WePlay: Beam Library 0.18.0.
+    - Space Age is now a hidden optional dependency, so it no longer shows in the dependency list.
+      It's still used for the Space Age recipe, research and tesla damage bonuses when it's installed.
+  Graphics:
+    - Bolts no longer fill a band with a hard edge. Most corners now stay near the middle of each bolt
+      and only a few swing out wide, and every bolt rolls its own width, so a fight has a bright core
+      of lightning with looser arcs around it.
+    - New thumbnail: six bolts in a rainbow, one for each lightning palette, rendered from the mod's
+      own lightning sprites.
+---------------------------------------------------------------------------------------------------
+Version: 0.6.3
+Date: 2026. 11. 16
+  Changes:
+    - Beam saturation now defaults to 0.5, halfway between the soft and deep looks. A value you have
+      already set yourself is kept.
+---------------------------------------------------------------------------------------------------
+Version: 0.6.2
+Date: 2026. 11. 16
+  Features:
+    - Added a "Beam saturation" startup setting from 0 to 1. 0 is the softer look (pale glows, more
+      white-hot bolts), 1 is the deep look (saturated glows, colour carries the bolts, the default),
+      and values in between blend the two exactly.
+---------------------------------------------------------------------------------------------------
+Version: 0.6.1
+Date: 2026. 11. 16
+  Graphics:
+    - Wider colour range for every palette: deep, saturated glows with a faint dark aura, a slightly
+      dimmer white core, and deeper shades for the coloured bolts. White bolts are picked less often,
+      so the lightning is carried by colour and only a few strands, crossings and hits go white-hot.
+---------------------------------------------------------------------------------------------------
+Version: 0.6.0
+Date: 2026. 11. 16
+  Features:
+    - Added a "Lightning colors" startup setting with six palettes: Classic (default), Plasma, Toxic,
+      Solar, Crimson and Pure white. Each has its own sprite set with a white-hot core, and only the
+      chosen one is loaded.
+  Sounds:
+    - The equipment is no longer silent. Each shot is a roaring, crackling electrical discharge that
+      charges up between shots and strikes on each one, and every chain jump crackles at its target.
+      All sounds are generated in code and capped so big fights roar instead of turning into hiss.
+  Changes:
+    - Visual beam prototypes now name the palette's shade slot instead of a colour, e.g.
+      wp-tesla-arc-c-dim-fast-first.
+---------------------------------------------------------------------------------------------------
 Version: 0.5.0
 Date: 2026. 11. 14
   Changes:

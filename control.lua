@@ -30,6 +30,10 @@ local SHAPE =
   swing = 0.3,               -- max sideways offset of a corner, as a fraction of the bolt's length
   max_swing = 2.5,           -- ...but never more than this many tiles
   bow = 0.35,                -- how far an "arc" span bulges, as a fraction of its length
+  spread = 2,                -- 1 = corners spread evenly across the swing; 2 = most stay near
+                             -- the middle and only a few reach the edge, so there's no hard edge
+  swing_scale = {0.4, 1},    -- each new shape rolls its own swing (40-100% of the cap), so
+                             -- overlapping bolts don't all share one outline
 }
 -- How the path is drawn (beamlib.bolt.points options)
 local DRAW =
@@ -74,8 +78,14 @@ local TWITCH =
 }
 
 -- Colour and depth
-local COLORFUL = true        -- false = every bolt bright white (the pre-0.4.2 look)
-local HUE_WEIGHTS = {white = 4, ice = 3, blue = 2, violet = 2} -- how often each tint is picked
+local COLORFUL = true        -- false = every bolt uses the palette's main shade (slot a)
+-- How often each of the palette's four shades is picked. Slot a is the white-hot one; keeping it
+-- rarer lets the deep colours carry the lightning, with a few white strands whipping through.
+-- the palette itself is the "Lightning colors" startup setting (see data.lua).
+-- Blended by the "Beam saturation" startup setting: 0 = more white bolts (a 4, b 3, c 2, d 2),
+-- 1 = colour leads (a 2, b 3, c 3, d 3).
+local SATURATION = settings.startup["wp-tesla-beam-saturation"].value
+local HUE_WEIGHTS = {a = 4 - 2 * SATURATION, b = 3, c = 2 + SATURATION, d = 2 + SATURATION}
 local DIM_CHANCE = {main = 0.15, jump = 0.6} -- chance a bolt is dim (sits "behind" the bright ones)
 local HUE_SHIFT_CHANCE = 0.15 -- on a brand-new shape, chance the bolt also changes hue
 
@@ -158,12 +168,12 @@ local function pick_hue()
     r = r - HUE_WEIGHTS[name]
     if r <= 0 then return name end
   end
-  return "white"
+  return "a"
 end
 
--- Tint part of the prototype names, e.g. "violet" or "ice-dim".
+-- Tint part of the prototype names, e.g. "c" or "b-dim".
 local function tint_name(zap)
-  if not COLORFUL then return "white" end
+  if not COLORFUL then return "a" end
   return zap.hue .. (zap.dim and "-dim" or "")
 end
 
@@ -194,7 +204,8 @@ local function draw(zap, tick)
     bolt.twitch_branches(zap.branches, BRANCHES, TWITCH)
   end
 
-  -- Prototype names: "wp-tesla-arc-<tint>-<speed>" plus -first / -last / -single from the library.
+  -- Prototype names: "wp-tesla-arc-<slot>[-dim]-<speed>" plus -first / -last / -single from the
+  -- library, e.g. "wp-tesla-arc-c-dim-fast-first".
   local suffix = "-" .. tint_name(zap) .. "-" .. step.speed
   local duration = math.min(step.interval, remaining)
   local points = bolt.points(a, b, zap.shape, DRAW)
