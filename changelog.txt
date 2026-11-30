@@ -1,4 +1,22 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.6.5
+Date: 2026. 11. 30
+  Optimizations:
+    - Lighter lightning in Quality mode: about 27% fewer beam pieces in a typical fight and about 40%
+      fewer at the peak, with almost no visible change. Curves use slightly longer pieces and bolts
+      grow a few fewer branches.
+    - Peak limiter: when a big chain fight would create a burst of beam pieces in one tick, bolts
+      that are already on screen wait a tick before redrawing, so the busiest moments spike less.
+    - Big suits scale better: past 8 Tesla units in one suit, the extra units' shots are drawn
+      lighter (no branches, simpler paths and only some of their chain jumps). Damage is unchanged.
+      In a simulated 15-unit fight this roughly halves the lightning's script cost; in game, 17 units
+      went from about 0.5 ms with spikes past 1 ms to about 0.2-0.3 ms. New map setting "Fully drawn
+      units per suit" (default 8) lets you raise the cap.
+    - The mod's per-tick script switches off completely when no lightning is being drawn and wakes
+      up with the next shot.
+    - Small script tidy-ups (colors are picked without re-sorting the list every shot, and bolt end
+      positions are reused instead of recreated every redraw).
+---------------------------------------------------------------------------------------------------
 Version: 0.6.4
 Date: 2026. 11. 19
   Changes:

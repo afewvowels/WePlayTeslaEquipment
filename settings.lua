@@ -28,5 +28,16 @@ data:extend({
     minimum_value = 0,
     maximum_value = 1,
     order = "c"
+  },
+  {
+    -- Map setting: how many units per suit are drawn in full each second. Shots past this are drawn
+    -- light (no branches, fewer chain-jump bolts). Damage is never affected.
+    type = "int-setting",
+    name = "wp-tesla-full-units",
+    setting_type = "runtime-global",
+    default_value = 8,
+    minimum_value = 1,
+    maximum_value = 100,
+    order = "d"
   }
 })

@@ -89,11 +89,14 @@ Each palette ships both sprite sets: `graphics/entity/<palette>/` (deep) and `gr
 | Branches | ✓ | ✗ |
 | Average tiles between corners | 1.6 | 2.0 |
 | Max corners per bolt | 6 | 4 |
-| Length of the straight pieces in a curve | 1.0 tile | 1.5 tiles |
+| Length of the straight pieces in a curve | 1.25 tiles | 1.5 tiles |
 | Redraw interval: frantic / normal / calm | 2–4 / 4–8 / 8–16 ticks | 3–6 / 6–10 / 10–18 ticks |
-| Beam pieces created (same simulated fight) | 100% | ~25% |
+| Peak limiter: new beam pieces per tick before bolts wait | 100 | 50 |
+| Beam pieces created (same simulated fight) | 100% | ~40% |
 
 Everything else (moods, twitching, curves, sprites, sparks) is the same in both.
+
+**Fully drawn units per suit** (Settings → Mod settings → Map, 1 to 100, default 8). Each suit counts its shots over the last second; the first this many are drawn in full, and shots past it are drawn light: no branches, 1.5-tile pieces, the Performance redraw timing, and only half of their chain jumps drawn (the light look passes down the chain to the jumps they set off). Damage is never affected. Without it, cost grows in a straight line with units (about 0.03 ms each); with it, a 17-unit suit runs at about 0.2–0.3 ms. Raise it to draw every unit in full. A map setting, so it can be changed mid-game and the host's value applies to everyone.
 
 ## Sound
 
@@ -195,7 +198,7 @@ Each set of beams is created with a `duration` equal to the time until the next 
 
 Branches (`beamlib.bolt.new_branches` / `branch_paths`) are dead-end bolts that split off the main path and fade out, bulking up the lightning. A piece of sprite can only hold forks as long as the piece itself (1 tile), so long offshoots have to be drawn by the script as separate bolts.
 
-- **Count:** about 0.3 per tile of bolt (rounded at random), max 5 per bolt.
+- **Count:** about 0.2 per tile of bolt (rounded at random), max 5 per bolt.
 - **Each branch** stores where it attaches (`u`, 10–90% of the way along the path, measured by length), its angle off the path's local direction (0.35–1.25 radians, either side), its length (1–3.5 tiles), and its own corner-and-bow shape (a corner about every 1.2 tiles, swinging up to 35% of its length).
 - **Sub-branches:** a branch has a 35% chance of growing one smaller branch (55% length) from 30–80% of the way along it.
 - **Pieces:** `wp-tesla-branch-<tint>-<speed>`, with `-first` / `-last` / `-single` from the library. The last (and single) piece's tail is the tip sprite, which fades out instead of pinching to a point, so the branch trails off into nothing.
@@ -297,7 +300,7 @@ There is one set of these sprites per palette, in `graphics/entity/<palette>/`; 
 
 ### Tuning
 
-**`control.lua`** (visuals only, no effect on balance). Most settings are option tables passed straight to `beamlib.bolt`. These are the **Quality** values; `SHAPE.segment_length`, `SHAPE.max_corners`, `DRAW.piece_length`, `BRANCHES.per_tile` and `MOODS` are swapped for the **Performance** ones when that setting is chosen.
+**`control.lua`** (visuals only, no effect on balance). Most settings are option tables passed straight to `beamlib.bolt`. These are the **Quality** values; `SHAPE.segment_length`, `SHAPE.max_corners`, `DRAW.piece_length`, `BRANCHES.per_tile`, `PIECE_BUDGET` and `MOODS` are swapped for the **Performance** ones when that setting is chosen.
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -309,8 +312,8 @@ There is one set of these sprites per palette, in `graphics/entity/<palette>/`; 
 | `SHAPE.swing_scale` | `{0.4, 1}` | Each new shape rolls its own fraction of the swing, so bolts don't share one outline. Remove it for a fixed swing. |
 | `SHAPE.bow` | `0.35` | How far an arc span bulges, as a fraction of its length. |
 | `DRAW.style` | `"arc"` | `"arc"`, `"smooth"` or `"straight"`. |
-| `DRAW.piece_length` | `1.0` | Length of the straight pieces that make up a curve, in tiles. Higher means fewer pieces and blockier curves. |
-| `BRANCHES.per_tile` | `0.3` | Average branches per tile of bolt. `0` turns branches off. |
+| `DRAW.piece_length` | `1.25` | Length of the straight pieces that make up a curve, in tiles. Higher means fewer pieces and blockier curves. |
+| `BRANCHES.per_tile` | `0.2` | Average branches per tile of bolt. `0` turns branches off. |
 | `BRANCHES.max` | `5` | Cap on branches per bolt. |
 | `BRANCHES.length` | `{1.0, 3.5}` | Branch length range, in tiles. |
 | `BRANCHES.angle` | `{0.35, 1.25}` | How far branches turn away from the bolt, in radians. |
@@ -330,6 +333,9 @@ There is one set of these sprites per palette, in `graphics/entity/<palette>/`; 
 | `MAX_JUMP` | `9.5` | Farthest a chain jump can reach, used when checking jump sources. Pieces get `max_length = MAX_JUMP × 3`. |
 | `SHOOTER_OFFSET` | `{0, -1.3}` | Where the main bolt leaves the character. |
 | `MAX_ZAPS` | `200` | Safety cap on bolts being drawn at once. |
+| `PIECE_BUDGET` | `100` (Performance `50`) | Peak limiter: once this many beam pieces were created in one tick, bolts already on screen wait a tick before redrawing. New bolts always draw at once. |
+| `FULL_UNITS` | `8` (map setting) | Per-suit visual cap: shots per shooter per second drawn in full. Shots past this (and the chain jumps they set off) are drawn light. Damage is unchanged. |
+| `LIGHT` | see file | How light shots are drawn: no branches, 1.5-tile pieces, the Performance moods, and only `jump_chance` (`0.5`) of their chain jumps. |
 
 **`data.lua`:**
 
@@ -346,12 +352,16 @@ Measured with the in-game time usage display:
 
 | Version | Situation | Script time per tick |
 |---|---|---|
-| any | Idle | ~0.001 ms |
+| 0.6.5 | Idle | 0 (the per-tick handler switches off when no bolts are drawn) |
+| up to 0.6.4 | Idle | ~0.001 ms |
 | 0.3.1 | A dozen or so units firing into a nest | ~0.2 ms |
 | 0.4.x, Quality | 15 units fighting a populated biter base | ~0.4–0.5 ms typical, ~1 ms peak with everything chaining at once (6% of the 16.7 ms tick budget) |
 | 0.4.x, Performance | 15 units fighting a populated biter base | ~0.2 ms (about 1% of the tick budget) |
+| 0.6.5, Quality | 17 units fighting a biter base | ~0.2–0.3 ms, no spikes toward 1 ms anymore |
 
-Almost all of the cost is creating the visual beams. The **Performance** preset creates about a quarter as many beam pieces as Quality, which cut the peak script time by about 80% in the benchmark above. The colours and depth added in 0.4.2 cost nothing (the measurements were the same before and after), and 0.5.0 creates the same number of pieces as 0.4.2 in simulation. For finer control, the values in `PRESETS` and the tuning block at the top of `control.lua` can be edited directly.
+Almost all of the cost is creating the visual beams. The **Performance** preset creates about a quarter as many beam pieces as Quality, which cut the peak script time by about 80% in the benchmark above. The colours and depth added in 0.4.2 cost nothing (the measurements were the same before and after), and 0.5.0 creates the same number of pieces as 0.4.2 in simulation.
+
+0.6.5 trims Quality further. In the same simulated fight it creates about 27% fewer beam pieces on average (60 → 44 per tick) and 41% fewer at the peak (199 → 118): pieces are 1.25 tiles instead of 1.0, there are about a third fewer branches (they were 44% of all pieces), and a peak limiter caps new pieces at about 100 per tick by letting bolts that are already drawn wait a tick. The per-tick handler also switches off entirely between fights. On top of that, past 8 units in one suit the extra shots are drawn light, which brings a simulated 15-unit fight from about 58 to 27 pieces per tick on average (80 in 0.6.4), with a peak of about 104. For finer control, the values in `PRESETS` and the tuning block at the top of `control.lua` can be edited directly.
 
 ### Regenerating the sprites
 
